@@ -12,6 +12,8 @@ var waiting_tables_css_added = false;
 var jsPsychWaitingTables = (function (jsPsych) {
 	const info = {
 		name: 'waiting-tables',
+		version: '1.0.0',
+		data: {},   // jsPsych 8 asks for this field; all trial data is still saved (see end_trial)
 		parameters: {
 			task_trial_index: {
 				type: jsPsych.ParameterType.INT,
@@ -26,7 +28,7 @@ var jsPsychWaitingTables = (function (jsPsych) {
 			show_feedback: {
 				type: jsPsych.ParameterType.BOOL,
 				default: true,
-				description: 'Practice trial?'
+				description: 'Show the correct orders after the report?'
 			},
 			menu_items: {
 				type: jsPsych.ParameterType.STRING,

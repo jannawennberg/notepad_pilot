@@ -4,14 +4,14 @@
 <head>
   <meta charset="utf-8">
   <title>Memory Experiment</title>
-  <script src="https://unpkg.com/jspsych@7.3.4"></script>
+  <script src="https://unpkg.com/jspsych@8.4.0"></script>
   <script src="jspsych_lib/jspsych-waiting-tables.js" charset="utf-8"></script>
-  <link href="https://unpkg.com/jspsych@7.3.4/css/jspsych.css" rel="stylesheet" type="text/css">
-  <script src="https://unpkg.com/@jspsych/plugin-fullscreen@1.2.1"></script>
-  <script src="https://unpkg.com/@jspsych/plugin-instructions@1.1.4"></script>
-  <script src="https://unpkg.com/@jspsych/plugin-html-button-response@1.2.0"></script>
-  <script src="https://unpkg.com/@jspsych/plugin-survey-multi-choice@1.1.3"></script>
-  <script src="https://unpkg.com/@jspsych/plugin-survey-text@1.1.3"></script>
+  <link href="https://unpkg.com/jspsych@8.4.0/css/jspsych.css" rel="stylesheet" type="text/css">
+  <script src="https://unpkg.com/@jspsych/plugin-fullscreen@2.1.0"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-instructions@2.1.0"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-html-button-response@2.1.0"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-multi-choice@2.2.1"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-text@2.1.1"></script>
   <script src="https://unpkg.com/@jspsych/extension-pipe@0.2.0"></script>
 
   <style>
@@ -58,7 +58,7 @@
     // The menu: participants study this at the start, and it is
     // the set of response options on every trial
     const menu_items = [
-      "Tomato soup", "Ceasar salad", "Pesto pasta", "Avocado toast",
+      "Tomato soup", "Caesar salad", "Pesto pasta", "Avocado toast",
       "Buffalo cauliflower", "Fish tacos", "Chocolate mousse", "Apple pie",
       "Bread pudding", "Strawberry shortcake", "Cookie cheesecake", "Raspberry sorbet",
     ];
@@ -67,7 +67,8 @@
     const set_sizes = [2, 4, 6];
     const n_practice_trials = 3;        // one practice trial per set size if 3
 
-    // Debug mode: 1 block of 2 trials per set size (set to false for real data collection)
+    // Debug mode: 2 trials per set size in each block, nothing sent to DataPipe,
+    // and the CSV downloads at the end instead (set to false for real data collection)
     const debug_mode = false;
 
     // Trials per set size IN EACH BLOCK (15 x 3 set sizes x 2 blocks = 90 trials)
@@ -116,15 +117,24 @@
        JSPSYCH INIT
     ------------------------------------------------------- */
     const jsPsych = initJsPsych({
+      show_progress_bar: true,
+      auto_update_progress_bar: false,
       extensions: [
         {
           type: jsPsychExtensionPipe,
           params: {
             experiment_id: "txu2AxtAbcN6",
-            filename: () => `${subject_id}.csv`
+            filename: () => filename,   // waiting_tables_<participant_id>.csv
+            enabled: !debug_mode,       // debug mode: don't send anything to DataPipe
           }
         }
-      ]
+      ],
+      on_finish: () => {
+        // debug mode: download the CSV to your Downloads folder instead
+        if (debug_mode) {
+          jsPsych.data.get().localSave('csv', filename);
+        }
+      },
     });
 
     /* -------------------------------------------------------
@@ -203,7 +213,7 @@
       type: jsPsychHtmlButtonResponse,
       stimulus: `
         <p><strong>Welcome to the Memory Experiment!</strong></p>
-        <p><strong>To complete this experiment, you must be on a computer with a mouse or trackpad. A physical mouse is recommended, but a trackpad will work just fine.</strong></p>
+        <p><strong>To complete this experiment, you must be on a laptop or desktop computer with a mouse or trackpad.</strong></p>
         <p>Press "Continue" to read the instructions.</p>
       `,
       choices: ["Continue"],
@@ -364,7 +374,7 @@
     var trial_count = 0;
     var updateCounter = () => {
       trial_count++;
-      jsPsych.setProgressBar(trial_count / n_main_trials);
+      jsPsych.progressBar.progress = trial_count / n_main_trials;
     };
 
     function makeBlock(trials, use_notepad, block_num)  {
@@ -372,6 +382,7 @@
         timeline: [{
           type: jsPsychWaitingTables,
           is_practice: false,
+          show_feedback: false,
           notepad: use_notepad,
           data: { block: block_num },
           menu_items: menu_items,
@@ -398,8 +409,6 @@
       };
     }
 
-    const trials_per_block = Math.ceil(n_main_trials / n_blocks);
-    
     // screen at the start of each block saying whether there's a notepad
     function blockIntro(use_notepad) {
       const text = use_notepad
