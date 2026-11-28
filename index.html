@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <title>Memory Experiment</title>
+  <script src="https://unpkg.com/jspsych@7.3.4"></script>
+  <script src="jspsych_lib/jspsych-waiting-tables.js" charset="utf-8"></script>
+  <link href="https://unpkg.com/jspsych@7.3.4/css/jspsych.css" rel="stylesheet" type="text/css">
+  <script src="https://unpkg.com/@jspsych/plugin-fullscreen@1.2.1"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-instructions@1.1.4"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-html-button-response@1.2.0"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-multi-choice@1.1.3"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-text@1.1.3"></script>
+  <script src="https://unpkg.com/@jspsych/extension-pipe@0.2.0"></script>
+
+  <style>
+    .jspsych-instructions-nav {
+      margin-bottom: 100px;
+    }
+
+    .menu-study-table {
+      margin: 20px auto;
+      border-spacing: 30px 12px;
+      font-size: 22px;
+      text-align: center;
+    }
+
+    /* Menu recognition test: grid of clickable items */
+    .menu-test-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      max-width: 800px;
+      margin: 20px auto;
+    }
+
+    .menu-test-counter {
+      font-size: 20px;
+      margin: 10px auto;
+    }
+
+    .menu-test-item.selected {
+      background-color: #FFE066;
+      border-color: #333;
+      font-weight: bold;
+    }
+  </style>
+</head>
+
+<body>
+  <script>
+
+    /* -------------------------------------------------------
+       EXPERIMENT SETTINGS (edit these!)
+    ------------------------------------------------------- */
+
+    // The menu: participants study this at the start, and it is
+    // the set of response options on every trial
+    const menu_items = [
+      "Tomato soup", "Ceasar salad", "Pesto pasta", "Avocado toast",
+      "Buffalo cauliflower", "Fish tacos", "Chocolate mousse", "Apple pie",
+      "Bread pudding", "Strawberry shortcake", "Cookie cheesecake", "Raspberry sorbet",
+    ];
+
+    // Table sizes (number of diners) and how many trials of each
+    const set_sizes = [2, 4, 6];
+    const n_practice_trials = 3;        // one practice trial per set size if 3
+
+    // Debug mode: 1 block of 2 trials per set size (set to false for real data collection)
+    const debug_mode = false;
+
+    // Trials per set size IN EACH BLOCK (15 x 3 set sizes x 2 blocks = 90 trials)
+    const n_trials_per_set_size_per_block = debug_mode ? 2 : 15;
+
+    // Blocks, in order: true = notepad block, false = no-notepad block.
+    // If counterbalance_block_order is true, a random half of participants
+    // get the blocks in reversed order (saved in the block_order column).
+    const block_notepad = [false, true];
+    const counterbalance_block_order = true;
+    const n_blocks = block_notepad.length;
+
+    // Do diners order clockwise from the top seat (false) or in random order (true)?
+    const randomize_order_sequence = false;
+
+    // Minimum time (ms) participants must study the menu before they can continue
+    const menu_study_min_time = 10000;
+
+    // Menu recognition test (after menu study, before practice):
+    // the 12 menu items are mixed with these new items, and participants
+    // click the ones that were on the menu. Performance doesn't affect
+    // whether they continue.
+    const menu_test_foils = [
+      "Mushroom risotto", "Shrimp scampi", "Chicken parmesan", "Beef stroganoff",
+      "Coconut curry", "Pork sliders", "Vanilla Tiramisu", "Peach cobbler",
+      "Lemon tart", "Carrot cake", "Pumpkin pie", "Mango gelato",
+    ];
+
+    // Trial timing (ms)
+    const timing = {
+      wait_before_start: 1000,     // table shown before first order
+      order_time: 1500,            // each diner's order on screen
+      between_orders_time: 500,    // gap between diners
+      retention_interval: 2000,    // delay before report screen
+      response_time: null,         // max time for report screen (null = no limit)
+    };
+
+    // Practice timing overrides (slower)
+    const practice_timing = {
+      order_time: 2000,
+    };
+
+   
+
+    /* -------------------------------------------------------
+       JSPSYCH INIT
+    ------------------------------------------------------- */
+    const jsPsych = initJsPsych({
+      extensions: [
+        {
+          type: jsPsychExtensionPipe,
+          params: {
+            experiment_id: "txu2AxtAbcN6",
+            filename: () => `${subject_id}.csv`
+          }
+        }
+      ]
+    });
+
+    /* -------------------------------------------------------
+       PARTICIPANT ID
+    ------------------------------------------------------- */
+    const participant_id = jsPsych.randomization.randomID(10);
+    const filename = `waiting_tables_${participant_id}.csv`;
+    jsPsych.data.addProperties({ participant_id });
+
+    // Get the SONA id from url parameters (if there is one)
+    const url_params = new URLSearchParams(window.location.search);
+    const raw_sona_id = url_params.get('participant');
+    if (raw_sona_id) {
+      jsPsych.data.addProperties({ raw_sona_id });
+    }
+
+    /* -------------------------------------------------------
+       GENERATE TRIALS
+       Each trial: pick set_size different items from the menu,
+       one per seat.
+    ------------------------------------------------------- */
+    function make_trial(set_size, idx) {
+      const orders = jsPsych.randomization.sampleWithoutReplacement(menu_items, set_size);
+
+      // seat numbers in the order they speak
+      let order_sequence = [];
+      for (let s = 0; s < set_size; s++) order_sequence.push(s);
+      if (randomize_order_sequence) {
+        order_sequence = jsPsych.randomization.shuffle(order_sequence);
+      }
+
+      return { task_trial_index: idx, set_size, orders, order_sequence };
+    }
+
+    function generate_trials(n_per_set_size) {
+      const trials = [];
+      let idx = 0;
+      for (const set_size of set_sizes) {
+        for (let i = 0; i < n_per_set_size; i++) {
+          trials.push(make_trial(set_size, idx++));
+        }
+      }
+      return jsPsych.randomization.shuffle(trials);
+    }
+
+    // counterbalance block order
+    let block_order = [...block_notepad];
+    if (counterbalance_block_order && Math.random() < 0.5) {
+      block_order.reverse();
+    }
+    jsPsych.data.addProperties({ block_order: block_order.map(x => x ? 'notepad' : 'no_notepad').join('-') });
+
+    // each block gets its own shuffled trials, balanced across set sizes
+    const block_trials = block_order.map(() => generate_trials(n_trials_per_set_size_per_block));
+    const n_main_trials = n_blocks * set_sizes.length * n_trials_per_set_size_per_block;
+
+    // practice: cycle through the set sizes, smallest first
+    const practice_trials = [];
+    for (let i = 0; i < n_practice_trials; i++) {
+      practice_trials.push(make_trial(set_sizes[i % set_sizes.length], i));
+    }
+
+    /* -------------------------------------------------------
+       TIMELINE
+    ------------------------------------------------------- */
+    const timeline = [];
+
+    // --- Fullscreen ---
+    timeline.push({
+      type: jsPsychFullscreen,
+      fullscreen_mode: true,
+    });
+
+    // --- Welcome ---
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <p><strong>Welcome to the Memory Experiment!</strong></p>
+        <p><strong>To complete this experiment, you must be on a computer with a mouse or trackpad. A physical mouse is recommended, but a trackpad will work just fine.</strong></p>
+        <p>Press "Continue" to read the instructions.</p>
+      `,
+      choices: ["Continue"],
+    });
+
+    // --- Task instructions ---
+    timeline.push({
+      type: jsPsychInstructions,
+      pages: [
+        `<p><strong>Task Overview</strong></p>
+         <p>In this experiment, you are a <strong>waiter</strong> who has lost their notepad!</p>
+         <p>On each trial:</p>
+         <ol style="text-align:left; display:inline-block;">
+           <li>You will see a table of diners (smiley faces).</li>
+           <li>The diners will <strong>order one at a time</strong>. Each order appears next to the diner. Your job is to remember who ordered what!</li>
+           <li>After a short delay, <strong>click on a diner</strong>, then <strong>click the menu item</strong> they ordered. Do this for every diner. You can change an answer by clicking the diner again.</li>
+           <li>When every diner has an answer, click <strong>Done</strong>.</li>
+         </ol>
+         <p>Click "Next" to study the menu.</p>`,
+      ],
+      show_clickable_nav: true,
+      button_label_next: "Next",
+      button_label_previous: "Back",
+    });
+
+    /* -------------------------------------------------------
+       MENU STUDY
+       Shows all menu items; Continue is enabled after
+       menu_study_min_time ms.
+    ------------------------------------------------------- */
+    function menu_table_html() {
+      let html = '<table class="menu-study-table">';
+      for (let i = 0; i < menu_items.length; i += 4) {
+        html += '<tr>' + menu_items.slice(i, i + 4).map(m => `<td>${m}</td>`).join('') + '</tr>';
+      }
+      return html + '</table>';
+    }
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <p><strong>Today's Menu</strong></p>
+        <p>Diners will order from this menu. Take a moment to get familiar with it. After at least 10 seconds, you will be allowed to continue.</p>
+        ${menu_table_html()}
+      `,
+      choices: ["I'm ready!"],
+      data: { task_type: "menu-study" },
+      on_load: function () {
+        const btn = document.querySelector('.jspsych-btn');
+        btn.disabled = true;
+        setTimeout(() => { btn.disabled = false; }, menu_study_min_time);
+      },
+    });
+
+    /* -------------------------------------------------------
+       MENU RECOGNITION TEST
+       24 items (menu + foils) in random order. Clicking an item
+       toggles it on/off. Logs hits and false alarms; everyone
+       continues regardless of performance.
+    ------------------------------------------------------- */
+    const menu_test_items = jsPsych.randomization.shuffle([...menu_items, ...menu_test_foils]);
+    let menu_test_selected = new Set();   // items currently clicked on
+    
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <p><strong>Menu Check</strong></p>
+        <p>Today's menu had <strong>${menu_items.length} items</strong>. Click every item that was on the menu. Click an item again to un-select it.</p>
+        <p id="menu-test-counter" class="menu-test-counter">Selected: 0 &nbsp;|&nbsp; Remaining: ${menu_items.length}</p>
+        <div class="menu-test-grid">
+          ${menu_test_items.map((item, i) => `<button class="jspsych-btn menu-test-item" data-item="${i}">${item}</button>`).join('')}
+        </div>
+      `,
+      choices: ["Done"],
+      data: { task_type: "menu-test" },
+      on_load: function () {
+        document.querySelectorAll('.menu-test-item').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const item = menu_test_items[parseInt(btn.dataset.item)];
+            if (menu_test_selected.has(item)) {
+              menu_test_selected.delete(item);
+              btn.classList.remove('selected');
+            } else {
+              menu_test_selected.add(item);
+              btn.classList.add('selected');
+            }
+            // update the counter (remaining goes negative if they pick too many)
+            const n_selected = menu_test_selected.size;
+            document.getElementById('menu-test-counter').innerHTML =
+              `Selected: ${n_selected} &nbsp;|&nbsp; Remaining: ${menu_items.length - n_selected}`;
+          });
+        });
+      },
+      on_finish: function (data) {
+        const selected = menu_test_items.filter(item => menu_test_selected.has(item));
+        const hits = selected.filter(item => menu_items.includes(item));
+        const false_alarms = selected.filter(item => menu_test_foils.includes(item));
+
+        data.menu_test_items = menu_test_items;                                        // order shown
+        data.menu_test_item_is_old = menu_test_items.map(item => menu_items.includes(item));
+        data.menu_test_item_selected = menu_test_items.map(item => menu_test_selected.has(item));
+        data.menu_test_selected = selected;
+        data.menu_test_hits = hits;
+        data.menu_test_false_alarms = false_alarms;
+        data.menu_test_n_hits = hits.length;
+        data.menu_test_n_false_alarms = false_alarms.length;
+        data.menu_test_hit_rate = hits.length / menu_items.length;
+        data.menu_test_fa_rate = false_alarms.length / menu_test_foils.length;
+        console.log("Menu test hits:", hits.length, "False alarms:", false_alarms.length);
+      },
+    });
+    
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <p>Great! Now you'll do a short <strong>practice</strong>.</p>
+        <p>You will see the correct orders after each practice trial.</p>
+      `,
+      choices: ["Start Practice"],
+    });
+
+    /* -------------------------------------------------------
+       PRACTICE BLOCK (with feedback)
+    ------------------------------------------------------- */
+    var practice_block = {
+      timeline: [{
+        type: jsPsychWaitingTables,
+        is_practice: true,
+        menu_items: menu_items,
+        ...timing,
+        ...practice_timing,
+        orders: jsPsych.timelineVariable('orders'),
+        order_sequence: jsPsych.timelineVariable('order_sequence'),
+        task_trial_index: jsPsych.timelineVariable('task_trial_index'),
+      }],
+      timeline_variables: practice_trials,
+    };
+
+    timeline.push(practice_block);
+    
+
+    // Transition from practice to main task
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <p><strong>Practice complete!</strong></p>
+        <p>The main experiment will now begin. There are <strong>${n_main_trials} trials</strong> split into ${n_blocks} blocks.</p>
+        <p>As a reminder, here is the menu:</p>
+        ${menu_table_html()}
+      `,
+      choices: ["Begin Experiment"],
+    });
+
+    /* -------------------------------------------------------
+       MAIN TASK
+    ------------------------------------------------------- */
+    var trial_count = 0;
+    var updateCounter = () => {
+      trial_count++;
+      jsPsych.setProgressBar(trial_count / n_main_trials);
+    };
+
+    function makeBlock(trials, use_notepad, block_num)  {
+      return {
+        timeline: [{
+          type: jsPsychWaitingTables,
+          is_practice: false,
+          notepad: use_notepad,
+          data: { block: block_num },
+          menu_items: menu_items,
+          ...timing,
+          orders: jsPsych.timelineVariable('orders'),
+          order_sequence: jsPsych.timelineVariable('order_sequence'),
+          task_trial_index: jsPsych.timelineVariable('task_trial_index'),
+          on_finish: updateCounter,
+        }],
+        timeline_variables: trials,
+      };
+    }
+
+    function breakScreen(blockNum, totalBlocks) {
+      return {
+        type: jsPsychHtmlButtonResponse,
+        stimulus: `
+          <p><strong>Block ${blockNum} of ${totalBlocks} complete!</strong></p>
+          <p>Feel free to take a short break.</p>
+          <p>As a reminder, here is the menu:</p>
+          ${menu_table_html()}
+        `,
+        choices: ["Continue"],
+      };
+    }
+
+    const trials_per_block = Math.ceil(n_main_trials / n_blocks);
+    
+    // screen at the start of each block saying whether there's a notepad
+    function blockIntro(use_notepad) {
+      const text = use_notepad
+        ? `<p><strong>In this block, you have a notepad!</strong></p>
+           <p>A notepad will appear next to the table. Use your mouse to write or draw anything that helps you remember the orders.</p>
+           <p>You can use it the whole time, including while you answer. It is cleared at the start of each new table.</p>`
+        : `<p><strong>In this block, there is no notepad.</strong></p>
+           <p>You'll need to remember the orders without writing anything down.</p>`;
+      return {
+        type: jsPsychHtmlButtonResponse,
+        stimulus: text,
+        choices: ["Start"],
+      };
+    }
+
+    for (let b = 0; b < n_blocks; b++) {
+      if (b > 0) timeline.push(breakScreen(b, n_blocks));
+      timeline.push(blockIntro(block_order[b]));
+      timeline.push(makeBlock(block_trials[b], block_order[b], b + 1));
+    }
+
+        /* -------------------------------------------------------
+       POST-TEST: DISH FAMILIARITY SURVEY
+       One question per menu item (random order). Responses are
+       saved in the "response" column, keyed by dish name.
+    ------------------------------------------------------- */
+    const familiarity_options = [
+      "I have never heard of this dish",
+      "I have heard of this dish but have never eaten it",
+      "I have eaten this dish and dislike it",
+      "I have eaten this dish and feel neutrally",
+      "I have eaten this dish and like it",
+    ];
+
+    timeline.push({
+      type: jsPsychSurveyMultiChoice,
+      preamble: `<p><strong>Almost done!</strong> Please answer a few questions about the dishes on today's menu.</p>`,
+      questions: menu_items.map(item => ({
+        prompt: `<strong>${item}</strong>`,
+        name: item,
+        options: familiarity_options,
+        required: true,
+      })),
+      randomize_question_order: true,
+      data: { task_type: "menu-familiarity" },
+    });
+
+    /* -------------------------------------------------------
+       POST-TEST: STRATEGY QUESTION
+       Saved in the "response" column under "strategy".
+    ------------------------------------------------------- */
+    timeline.push({
+      type: jsPsychSurveyText,
+      questions: [{
+        prompt: `<div style="text-align:left; max-width:700px; margin:auto;">
+          <p>Describe your strategy in as much detail as possible — including any little tricks or shortcuts you discovered along the way! It's completely fine if you found a task difficult or confusing, or even if your approach felt like you were 'hacking' the system a little — we want to hear all of it!</p>
+          <p>Try to be as specific as you can. For example: 'I noticed that if I did X, I did better' or 'I found this task really tricky at first, but then I realized that thinking in this way helped me figure it out.'  There are no wrong answers -- we're just as interested in what didn't work as what did!</p>
+          <p>If you used different strategies for different tasks or at different stages of the study, please describe those differences as well.</p>
+        </div>`,
+        name: "strategy",
+        rows: 10,
+        columns: 80,
+        required: true,
+      }],
+      data: { task_type: "strategy" },
+    });
+
+    /* -------------------------------------------------------
+       POST-TEST: WAITER EXPERIENCE + MOUSE TYPE
+       Saved in the "response" column under "waiter" and "mouse".
+    ------------------------------------------------------- */
+    timeline.push({
+      type: jsPsychSurveyMultiChoice,
+      questions: [
+        {
+          prompt: "Have you ever worked as a waiter or server?",
+          name: "waiter",
+          options: ["Yes, currently", "Yes, in the past", "No"],
+          required: true,
+        },
+        {
+          prompt: "What did you use to move the cursor during this study?",
+          name: "mouse",
+          options: ["Trackpad", "Physical mouse", "Other"],
+          required: true,
+        },
+      ],
+      data: { task_type: "demographics" },
+    });
+
+    /* -------------------------------------------------------
+       END SCREEN + SAVE
+    ------------------------------------------------------- */
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: '<p>Thank you for participating!</p>',
+      choices: ['Finish'],
+    });
+
+    jsPsych.run(timeline);
+
+  </script>
+</body>
+
+</html>
