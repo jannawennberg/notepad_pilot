@@ -65,14 +65,14 @@
 
     // Table sizes (number of diners) and how many trials of each
     const set_sizes = [2, 4, 6];
-    const n_practice_trials = 3;        // one practice trial per set size if 3
+    const n_practice_trials = 3; // one practice trial per set size if 3
 
     // Debug mode: 2 trials per set size in each block, nothing sent to DataPipe,
     // and the CSV downloads at the end instead (set to false for real data collection)
     const debug_mode = false;
 
     // Trials per set size IN EACH BLOCK (15 x 3 set sizes x 2 blocks = 90 trials)
-    const n_trials_per_set_size_per_block = debug_mode ? 2 : 1;
+    const n_trials_per_set_size_per_block = debug_mode ? 2 : 15;
 
     // Blocks, in order: true = notepad block, false = no-notepad block.
     // If counterbalance_block_order is true, a random half of participants
@@ -111,8 +111,6 @@
       order_time: 2000,
     };
 
-   
-
     /* -------------------------------------------------------
        JSPSYCH INIT
     ------------------------------------------------------- */
@@ -126,13 +124,17 @@
             experiment_id: "txu2AxtAbcN6",
             filename: () => filename,   // waiting_tables_<participant_id>.csv
             enabled: !debug_mode,       // debug mode: don't send anything to DataPipe
+            done_message: "<p>Returning you to SONA for credit. Please do not close this page.</p>",
           }
         }
       ],
       on_finish: () => {
-        // debug mode: download the CSV to your Downloads folder instead
         if (debug_mode) {
+          // debug mode: download the CSV to your Downloads folder instead
           jsPsych.data.get().localSave('csv', filename);
+        } else if (raw_sona_id) {
+          // send participant back to SONA for credit
+          window.location = `https://ucsd.sona-systems.com/webstudy_credit.aspx?experiment_id=3100&credit_token=16f5baca2fc44b4b945a45acf09e6cb5&survey_code=${raw_sona_id}`;
         }
       },
     });
@@ -224,7 +226,7 @@
       type: jsPsychInstructions,
       pages: [
         `<p><strong>Task Overview</strong></p>
-         <p>In this experiment, you are a <strong>waiter</strong> who has lost their notepad!</p>
+         <p>In this experiment, you are a <strong>waiter</strong>!</p>
          <p>On each trial:</p>
          <ol style="text-align:left; display:inline-block;">
            <li>You will see a table of diners (smiley faces).</li>
@@ -331,8 +333,7 @@
       type: jsPsychHtmlButtonResponse,
       stimulus: `
         <p>Great! Now you'll do a short <strong>practice</strong>.</p>
-        <p>You will see the correct orders after each practice trial.</p>
-      `,
+        `,
       choices: ["Start Practice"],
     });
 
@@ -353,8 +354,7 @@
       timeline_variables: practice_trials,
     };
 
-    //timeline.push(practice_block);
-    
+    timeline.push(practice_block);
 
     // Transition from practice to main task
     timeline.push({
@@ -382,7 +382,7 @@
         timeline: [{
           type: jsPsychWaitingTables,
           is_practice: false,
-          show_feedback: false,
+          show_feedback: true,
           notepad: use_notepad,
           data: { block: block_num },
           menu_items: menu_items,
@@ -414,9 +414,9 @@
       const text = use_notepad
         ? `<p><strong>In this block, you have a notepad!</strong></p>
            <p>A notepad will appear next to the table. Use your mouse to write or draw anything that helps you remember the orders.</p>
+           <p>You are not required to use the notepad, but you are welcome to!</p>
            <p>You can use it the whole time, including while you answer. It is cleared at the start of each new table.</p>`
-        : `<p><strong>In this block, there is no notepad.</strong></p>
-           <p>You'll need to remember the orders without writing anything down.</p>`;
+        : `<p><strong>In this block, you'll need to remember the orders without writing anything down (there is no notepad).</p>`;
       return {
         type: jsPsychHtmlButtonResponse,
         stimulus: text,
@@ -430,10 +430,10 @@
       timeline.push(makeBlock(block_trials[b], block_order[b], b + 1));
     }
 
-        /* -------------------------------------------------------
-       POST-TEST: DISH FAMILIARITY SURVEY
-       One question per menu item (random order). Responses are
-       saved in the "response" column, keyed by dish name.
+    /* -------------------------------------------------------
+    POST-TEST: DISH FAMILIARITY SURVEY
+    One question per menu item (random order). Responses are
+    saved in the "response" column, keyed by dish name.
     ------------------------------------------------------- */
     const familiarity_options = [
       "I have never heard of this dish",
@@ -505,7 +505,7 @@
 
     timeline.push({
       type: jsPsychHtmlButtonResponse,
-      stimulus: '<p>Thank you for participating!</p>',
+      stimulus: '<p>Thank you for participating!</p><p>Click "Finish" to save your data and return to SONA. <strong>You must do this to receive credit!</strong></p>',
       choices: ['Finish'],
     });
 
